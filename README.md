@@ -1,8 +1,9 @@
 # science.me-sources
 
-Raw captures of public data sources for [science.me](https://github.com/queelius/science.me), kept with their provenance so that later revisions never overwrite what was published earlier.
-
-science.me scores frozen programs only on data published after they were frozen, so it needs to know what a source said and when. Publishers revise their numbers, and most keep only the latest version. This repository keeps every version it sees.
+This collector saves successive versions of two public CDC datasets.
+The original [science.me experiment](https://github.com/queelius/science.me)
+is archived. The collector runs independently so researchers can
+reconstruct which numbers were available when they made a prediction.
 
 ## What is captured
 
@@ -11,35 +12,52 @@ science.me scores frozen programs only on data published after they were frozen,
 | `nhsn-hrd` | [CDC NHSN Weekly Hospital Respiratory Data by jurisdiction](https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/ua7e-t2fy) | Fridays |
 | `nhsn-hrd-preliminary` | [The same metrics, preliminary](https://data.cdc.gov/Public-Health-Surveillance/Weekly-Hospital-Respiratory-Data-HRD-Metrics-by-Ju/mpgq-jmmr) | Wednesdays |
 
-Both keep the same columns: week, jurisdiction, influenza, COVID-19 and RSV admissions, and how many hospitals reported each. The full list is in `sources.json`. Capture started on 2026-10-29. Earlier vintages of the same data are archived by [Delphi Epidata](https://cmu-delphi.github.io/delphi-epidata/api/v5-signals/nhsn.html).
+Both tables record the week, jurisdiction, admissions for influenza,
+COVID-19 and RSV, and the number of hospitals reporting each measure.
+[Source definitions](sources.json) list the columns. Capture started on
+2026-10-29. [Delphi Epidata](https://cmu-delphi.github.io/delphi-epidata/api/v5-signals/nhsn.html)
+archives earlier versions.
 
 ## How it works
 
-`capture.py` runs every hour from GitHub Actions. For each source it reads the dataset's metadata, its rows, its published row count, then its metadata again. It gives up until the next run if:
+[GitHub Actions](.github/workflows/capture.yml) schedules `capture.py`
+hourly. For each source it reads the metadata, rows, published row
+count and metadata again. Any of these checks can rule out a capture.
 
-- the source changed in between,
-- the server marks a response out of date,
-- the rows and the count were served from different versions,
-- the rows are not well-formed CSV with one field per declared column, or
-- there are not exactly as many rows as the count says.
+- The publisher's row update time changed during retrieval.
+- The server marked a response out of date.
+- The rows and count came from different versions.
+- The CSV was malformed or its columns differed from the source definition.
+- The row count differed from the published count or reached the query limit.
 
-If the rows are the same as the last capture, it stores nothing. Otherwise it stores the rows and the metadata gzipped and untouched under `captures/<source>/`, and appends one line to `captures/<source>/log.jsonl` with:
+If the CSV bytes match the last capture, the collector saves nothing.
+Otherwise it compresses the original CSV and metadata under
+`captures/<source>/` and appends one line to `captures/<source>/log.jsonl`.
+The entry records the request URLs, row count, response headers and
+SHA-256 hashes of the saved responses. It distinguishes three times.
 
-- the request URLs and the response headers,
-- the SHA-256 of each response,
-- `retrieved_at`, when this puller first saw the version,
-- `rows_updated_at`, when the publisher says the rows changed,
-- `data_last_modified`, the version the rows were served from.
+| Field | Meaning |
+|---|---|
+| `retrieved_at` | When the capture run started |
+| `rows_updated_at` | When the publisher says the rows changed |
+| `data_last_modified` | The modification time the server reported for the version it served |
 
-If the push fails, the workflow keeps the new captures as an artifact of the run for 90 days.
+If the push fails, the workflow requests 90 days of retention for
+the capture artifact.
 
-The last two are kept apart on purpose. A program is eligible for an origin only if it was frozen before the publisher released the data, not before this puller happened to fetch it.
+## Using a capture to evaluate a prediction
 
-Files are written once and never replaced. The log is append-only. Git history, pushed to GitHub, timestamps each commit.
+Record the source ID, log entry and CSV hash. Keep the code that
+transforms the rows with the experiment that uses them.
 
-## What this is not
+For a prospective test, establish that the prediction was fixed
+before the answer first became available. A preliminary release
+may already contain it. A later retrieval or Git commit alone
+cannot establish that order. The log records the versions the
+collector observed. It can miss revisions between runs.
 
-There are no transformations here. Turning a capture into a table that programs can see is a versioned program that lives with science.me, so it can be reviewed like any other.
+To check for changes to the collection procedure since `e743af6`,
+run `git diff e743af6..HEAD -- capture.py sources.json .github/workflows/capture.yml`.
 
 ## Running it
 
